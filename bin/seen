@@ -1,0 +1,5 @@
+#!/bin/sh
+# seen: tick the files of a jj stack as seen. The command is Lua
+# (lua/jjseen/cli.lua over lua/jjseen/core.lua), run by nvim -l.
+root=$(dirname -- "$(dirname -- "$(readlink -f -- "$0")")")
+exec nvim --clean -l "$root/lua/jjseen/cli.lua" "$@"
