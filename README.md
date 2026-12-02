@@ -1,5 +1,8 @@
 # seen
 
+> **Prototype.** seen is a prototype, and much of its code was written with
+> AI assistance. It may change in ways that break how you use it.
+
 Tick the files of a jj stack as seen while you review it, the way a pull
 request's "Viewed" box does, and see which ones changed since the tick.
 
