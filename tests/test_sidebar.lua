@@ -111,7 +111,7 @@ eq("files by folder with numbers, and the header counts", s.lines, {
   " src/",
   "  5   new.lua",
   "",
-  " space tick · enter go to file",
+  " x tick · enter go to file",
   " q close",
 })
 eq(
@@ -171,7 +171,7 @@ check(
 )
 
 -- jj in a shell gives old.txt text again while its deletion diff is shown:
--- the main window shows it as it is now, so space ticks what is on screen.
+-- the main window shows it as it is now, so x ticks what is on screen.
 T.sh("echo 'agent text' >old.txt && jj squash >/dev/null 2>&1")
 check(
   "a shown diff whose file is back on disk shows the file",
@@ -192,9 +192,32 @@ check(
 
 -- tick -------------------------------------------------------------------------
 
-keys("2j<Space>")
+--- The state seen lists for a file: seen, unseen, changed or conflict.
+local function state(path)
+  for _, f in ipairs(vim.json.decode(T.seen("--json").stdout).files) do
+    if f.path == path then
+      return f.state
+    end
+  end
+end
+
+-- x ticks; space ticks nothing. The : command comes after space in the
+-- input, so once it has run, space has done all it does.
+keys("2j<Space>:lua _G.after_space = true<CR>")
 check(
-  "space ticks the file under the cursor",
+  "space on a file",
+  wait(function()
+    return lua("return _G.after_space")
+  end)
+)
+eq(
+  "ticks nothing: the row and the ticks file stay as they were",
+  { side().lines[7], state("lua/a.lua") },
+  { "  3   a.lua", "unseen" }
+)
+keys("x")
+check(
+  "x ticks the file under the cursor",
   wait(function()
     return side().lines[7] == "  3 ✓ a.lua"
   end)
@@ -211,9 +234,9 @@ check(
   listed.stdout:find("3  seen      lua/a.lua", 1, true),
   listed.stdout
 )
-keys("<Space>")
+keys("x")
 check(
-  "space again unticks it",
+  "x again unticks it",
   wait(function()
     return side().lines[7] == "  3   a.lua"
   end)
@@ -232,7 +255,7 @@ check(
 )
 
 -- An agent edits a.lua while the list shows it ticked: the row is stale, and
--- space on it must not tick the new diff the person has not seen.
+-- x on it must not tick the new diff the person has not seen.
 T.seen("mark", "lua/a.lua")
 check(
   "a.lua ticked from a shell",
@@ -244,9 +267,9 @@ local a_ticks = vim.json.decode(T.seen("--json").stdout).ticks
 local before_edit = vim.fn.readfile(a_ticks)
 T.sh("sed -i 's/^A9$/A9 by agent/' lua/a.lua")
 eq("the row still shows the tick", side().lines[7], "  3 ✓ a.lua")
-keys("7G<Space>")
+keys("7Gx")
 check(
-  "space on it shows the file changed",
+  "x on it shows the file changed",
   wait(function()
     return side().lines[7] == "  3 ~ a.lua"
   end),
@@ -269,7 +292,7 @@ check(
 )
 
 -- jj in a shell changes a.lua on disk while the main window shows it: the
--- read that follows checks the buffer, so it shows what space would tick.
+-- read that follows checks the buffer, so it shows what x would tick.
 check("the main window shows a.lua", wait(shows("lua/a.lua")))
 T.sh("echo 'SQUASHED LINE' >>lua/a.lua && jj squash >/dev/null 2>&1")
 check(
@@ -303,16 +326,16 @@ wait(function()
 end)
 lua("vim.o.autoread = true")
 -- Unsaved changes in the main window are neither the file nor its diff:
--- space says so and ticks nothing.
+-- x says so and ticks nothing.
 local a_ticks_file = vim.json.decode(T.seen("--json").stdout).ticks
 local a_ticks_before = vim.fn.readfile(a_ticks_file)
 lua(
   "vim.api.nvim_buf_set_lines(vim.api.nvim_win_get_buf(...), 0, 1, false, { 'unsaved' })",
   main().win
 )
-keys("<Space>")
+keys("x")
 check(
-  "space with unsaved changes in the main window says so",
+  "x with unsaved changes in the main window says so",
   wait(function()
     return table.concat(lua("return _G.notes or {}"), "\n"):find("unsaved changes", 1, true)
       or lua("return vim.v.errmsg .. vim.api.nvim_exec2('messages', { output = true }).output"):find(
@@ -467,7 +490,7 @@ check(
     return main().name:match("seen://old%.txt$")
   end)
 )
-keys("<Space>")
+keys("x")
 check(
   "ticked",
   wait(function()
@@ -569,16 +592,16 @@ check(
   vim.inspect(main())
 )
 -- README.md, shown as the file, is edited on disk with no jj command after:
--- the working copy no longer holds it as feat/demo does, and space must not
+-- the working copy no longer holds it as feat/demo does, and x must not
 -- tick feat/demo's text under the edited file.
 keys("4G")
 check("README.md shows as the file", wait(shows("README.md")), vim.inspect(main()))
 local rev_ticks = vim.json.decode(T.seen("-r", "feat/demo", "--json").stdout).ticks
 local rev_before = vim.fn.readfile(rev_ticks)
 T.sh("echo 'EDITED ON DISK' >>README.md")
-keys("<Space>")
+keys("x")
 check(
-  "space on it then shows its diff",
+  "x on it then shows its diff",
   wait(function()
     local m = main()
     return m.name:match("seen://README%.md$") and m.ft == "diff"
@@ -634,17 +657,17 @@ local function ticked(path)
   return false
 end
 check("b.lua, ticked before its conflict, still has its tick", ticked("lua/b.lua"))
-keys("8G<Space>")
+keys("8Gx")
 check(
-  "space on it takes the tick off",
+  "x on it takes the tick off",
   wait(function()
     return not ticked("lua/b.lua")
   end)
 )
 local before = vim.fn.readfile(ticks_file)
-keys("<Space>")
+keys("x")
 check(
-  "space again says it is in conflict",
+  "x again says it is in conflict",
   wait(function()
     return table
       .concat(lua("return _G.notes"), "\n")
@@ -675,7 +698,7 @@ check(
 )
 check("so the main window keeps its buffer", not shows("README.md")())
 check(
-  "and the cursor goes back to the row of the file it shows, so space cannot tick another",
+  "and the cursor goes back to the row of the file it shows, so x cannot tick another",
   wait(function()
     return side().cursor == 8 and shows("lua/b.lua")()
   end),
@@ -816,9 +839,9 @@ end)
 eq("which makes no operation of its own", ops(), before + 1)
 T.sh("jj --ignore-working-copy bookmark delete feat/probe >/dev/null 2>&1 && sed -i '$d' README.md")
 
--- Space on a file that left the stack with no jj command (written back to its
+-- x on a file that left the stack with no jj command (written back to its
 -- trunk text outside nvim): the row under the cursor is then another file's,
--- and the main window shows it, so a second space ticks what is on screen.
+-- and the main window shows it, so a second x ticks what is on screen.
 check(
   "the cursor on README.md, shown",
   wait(function()
@@ -828,9 +851,9 @@ check(
   vim.inspect({ side(), main() })
 )
 T.sh("sed -i '$d' README.md")
-keys("<Space>")
+keys("x")
 check(
-  "space on it, gone from the stack, shows the file the row holds now",
+  "x on it, gone from the stack, shows the file the row holds now",
   wait(function()
     local s = side()
     return not line_with(" README%.md$")
@@ -841,7 +864,7 @@ check(
 )
 
 -- The cursor rests on a folder row and a commit from a shell shifts a file
--- row under it: space there shows that file and ticks nothing, as the main
+-- row under it: x there shows that file and ticks nothing, as the main
 -- window showed another.
 keys("6G")
 check(
@@ -863,13 +886,21 @@ check(
 )
 local ticks_now = vim.json.decode(T.seen("--json").stdout).ticks
 local ticks_before = vim.fn.readfile(ticks_now)
-keys("<Space>")
+keys("x")
 check(
-  "space there shows old.txt",
+  "x there shows old.txt",
   wait(function()
     return main().name:match("seen://old%.txt$")
   end),
   vim.inspect(main())
+)
+check(
+  "and says x again ticks it",
+  vim.tbl_contains(
+    lua("return _G.notes"),
+    "seen: old.txt was not on screen: it is now, and x again ticks it"
+  ),
+  vim.inspect(lua("return _G.notes"))
 )
 eq("and ticks nothing", vim.fn.readfile(ticks_now), ticks_before)
 
@@ -1029,7 +1060,7 @@ eq("a rev that stops resolving is said once", #gone, 1)
 
 -- Opened over a main window older than the read: a shell edit nvim has not
 -- checked, or a diff shown before the sidebar last closed. The open brings
--- each up to date before space can tick it.
+-- each up to date before x can tick it.
 keys(":Seen<CR>")
 wait(function()
   return type(side()) ~= "table"
@@ -1144,9 +1175,9 @@ for _, name in ipairs({ "nonl.txt", "empty.txt", "bom.txt", "latin.txt" }) do
   local pattern = " " .. vim.pesc(name) .. "$"
   keys(line_with(pattern) .. "G")
   wait(shows(name))
-  keys("<Space>")
+  keys("x")
   check(
-    "space ticks " .. name,
+    "x ticks " .. name,
     wait(function()
       local l = line_with(pattern)
       return l and side().lines[l]:match("✓ " .. vim.pesc(name) .. "$")

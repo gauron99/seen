@@ -121,7 +121,7 @@ seen, `~` when changed, `!` in conflict.
 
 | key   | does                         |
 |-------|------------------------------|
-| space | tick the file, or untick it  |
+| x     | tick the file, or untick it  |
 | enter | go to the file               |
 | q     | close                        |
 
@@ -130,8 +130,8 @@ file the stack deletes, a symlink, and a file the working copy holds as other
 text than the stack's top (as with `:Seen <bookmark>` while `@` holds an
 edit) show as their diff: what you read is what you tick. Sitting on the top
 of the stack (`jj new <bookmark>`), you read the files themselves, with
-jj-nvim-signs' signs. Space ticks only the file the main window shows: on a
-row whose file it does not show, space shows it and ticks nothing.
+jj-nvim-signs' signs. `x` ticks only the file the main window shows: on a
+row whose file it does not show, `x` shows it and ticks nothing.
 
 When [jj-nvim-signs](https://github.com/gauron99/jj-nvim-signs) is loaded,
 the sidebar sets its base to `fork_point(trunk() | REV)` while it is open, so

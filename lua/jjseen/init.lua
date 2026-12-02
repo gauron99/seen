@@ -159,7 +159,7 @@ local function render()
     end
   end
   lines[#lines + 1] = ""
-  lines[#lines + 1] = " space tick · enter go to file"
+  lines[#lines + 1] = " x tick · enter go to file"
   lines[#lines + 1] = " q close"
   hls[#hls + 1] = { #lines - 1, 0, -1, "Comment" }
   hls[#hls + 1] = { #lines, 0, -1, "Comment" }
@@ -355,7 +355,7 @@ local function follow()
   local f = S.rows[line]
   if f and not showing(f) and not show(f) then
     -- The main window kept its file: the cursor goes back to that file's
-    -- row, so space never ticks a file that is not on screen.
+    -- row, so x never ticks a file that is not on screen.
     local back = line_of(main_path() or "")
     if back then
       S.line = back
@@ -366,7 +366,7 @@ end
 
 --- Take a new read as the sidebar's review. A file whose diff moved may
 --- have changed on disk too, when jj ran in a shell: each buffer that shows
---- it is brought up to date now, so what space ticks is what the person can
+--- it is brought up to date now, so what x ticks is what the person can
 --- see. A file's buffer is checked (checktime; 'autoread' reloads it), a
 --- diff is filled anew, and the main window, on a diff or on a file jj
 --- deleted, shows the file as it is now.
@@ -414,7 +414,7 @@ local function back_to(f)
     vim.api.nvim_win_set_cursor(S.win, { l, 0 })
   elseif f then
     -- f left the list, so the row under the cursor is another file's: the
-    -- main window follows it now, or when the person comes back, so space
+    -- main window follows it now, or when the person comes back, so x
     -- never ticks a file that is not on screen.
     S.line = nil
     if vim.api.nvim_get_current_win() == S.win then
@@ -474,16 +474,13 @@ local function toggle_tick()
   if not f then
     return
   end
-  -- Space ticks only the file on screen. On a row whose file the main window
+  -- x ticks only the file on screen. On a row whose file the main window
   -- does not show (a redraw moved the rows under the cursor, or the person
   -- opened a file of their own), it shows that file and ticks nothing.
   if not showing(f) then
     if show(f) then
       S.line = vim.api.nvim_win_get_cursor(S.win)[1]
-      notify(
-        f.path .. " was not on screen: it is now, and space again ticks it",
-        vim.log.levels.INFO
-      )
+      notify(f.path .. " was not on screen: it is now, and x again ticks it", vim.log.levels.INFO)
     end
     return
   end
@@ -687,7 +684,7 @@ function M.open(rev)
   local map = function(lhs, fn)
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true })
   end
-  map("<Space>", toggle_tick)
+  map("x", toggle_tick)
   map("<CR>", go_to_file)
   map("q", M.close)
 
@@ -733,7 +730,7 @@ function M.open(rev)
   -- What nvim holds may be older than this read: a shell edit it has not
   -- checked, a diff shown before the sidebar last closed. Taken against no
   -- earlier read, every listed file counts as moved, so each buffer that
-  -- shows one is brought up to date before space can tick it.
+  -- shows one is brought up to date before x can tick it.
   S.review = { by_path = {}, unlike = {} }
   take(review)
   render()
