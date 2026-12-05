@@ -115,19 +115,36 @@ eq(
 )
 eq("--json: the ticks file", j.ticks, ticks_file)
 
--- The key is the director's: this pipeline, from the item, hashes every file.
-local awk =
-  [[jj diff --git --context 3 --color never -r 'trunk()..@' | awk '/^diff --git /{if(c)close(c);c="sha256sum|sed \"s|-$| "$0"|\""} /^index /{i=$0;next} /^Binary /{print i|c} /^@@/{$0="@@"} {print|c} END{close(c)}']]
-local want = {}
-for _, l in ipairs(vim.split(sh(awk), "\n", { trimempty = true })) do
-  local hash, header = l:match("^(%x+)%s+(diff %-%-git .*)$")
-  want[header:match(" b/(.*)$")] = hash
+-- The key is the director's: this pipeline, from the item, hashes every file
+-- of the diff span names.
+local FORK = "--from 'fork_point(trunk() | @)' --to @"
+local function pipeline(span)
+  return "jj diff --git --context 3 --color never "
+    .. span
+    .. [[ | awk '/^diff --git /{if(c)close(c);c="sha256sum|sed \"s|-$| "$0"|\""} /^index /{i=$0;next} /^Binary /{print i|c} /^@@/{$0="@@"} {print|c} END{close(c)}']]
 end
-local got = {}
-for _, f in ipairs(j.files) do
-  got[f.path] = f.hash
+local function hashes(span)
+  local out = {}
+  for _, l in ipairs(vim.split(sh(pipeline(span)), "\n", { trimempty = true })) do
+    local hash, header = l:match("^(%x+)%s+(diff %-%-git .*)$")
+    out[header:match(" b/(.*)$")] = hash
+  end
+  return out
 end
-eq("each file's hash is what the item's shell pipeline prints", got, want)
+local function hashes_of(review)
+  local out = {}
+  for _, f in ipairs(review.files) do
+    out[f.path] = f.hash
+  end
+  return out
+end
+local want = hashes(FORK)
+eq("each file's hash is what the item's shell pipeline prints", hashes_of(j), want)
+eq(
+  "on a linear stack, what it prints over -r 'trunk()..@', so ticks keyed by that hold",
+  hashes("-r 'trunk()..@'"),
+  want
+)
 
 local empty = seen("-r", "main")
 eq("a rev with nothing over trunk lists nothing", { empty.code, empty.stdout }, {
@@ -533,6 +550,63 @@ eq(
   { 0, json("-r", "feat/demo") }
 )
 
+-- a stack that merges trunk back in ---------------------------------------------
+
+-- jj new <stack> main, as a pull request branch that merges main in. jj will
+-- not diff trunk()..@ for the gap the merge leaves; the files are what @
+-- holds over fork_point(trunk() | @): the stack's own changes, not trunk's.
+repo = T.fixture("merged")
+seen("mark", "README.md", "lua/a.lua")
+local function trunk_moves(n)
+  sh(
+    ("jj new main -m 'trunk moves'\necho 'guide %d' >>docs/guide.md\njj bookmark set main -r @"):format(
+      n
+    )
+  )
+end
+trunk_moves(6)
+sh("jj new feat/demo main -m 'merge main'")
+local merge = vim.trim(sh("jj log --no-graph -r @ -T change_id"))
+check(
+  "jj will not diff trunk()..@ on a stack that merged trunk",
+  T.run({ "jj", "diff", "-r", "trunk()..@" }).stderr
+    :find("Cannot diff revsets with gaps in", 1, true),
+  "the stack does not merge trunk, so the test proves nothing"
+)
+local merged = json()
+eq(
+  "a stack that merged trunk lists its own files, not trunk's",
+  vim.tbl_map(function(f)
+    return f.path
+  end, merged.files),
+  { "README.md", "old.txt", "lua/a.lua", "lua/b.lua", "src/new.lua" }
+)
+eq(
+  "under its bookmark, with its two commits",
+  { merged.review, merged.commits },
+  { "feat/demo", 2 }
+)
+eq("each file's hash is what the item's shell pipeline prints", hashes_of(merged), hashes(FORK))
+eq(
+  "ticks made before the merge hold",
+  states(),
+  vim.tbl_extend("force", all("unseen"), { ["README.md"] = "seen", ["lua/a.lua"] = "seen" })
+)
+r = seen("mark", "old.txt", "lua/b.lua", "src/new.lua")
+eq(
+  "its files tick",
+  { r.code, r.stdout },
+  { 0, "ticked old.txt\nticked lua/b.lua\nticked src/new.lua\n" }
+)
+eq("and show seen", states(), all("seen"))
+
+trunk_moves(7)
+sh("jj rebase -s " .. merge .. " -d feat/demo -d main\njj edit " .. merge)
+eq("its ticks hold when the merge is rebased onto a newer trunk", states(), all("seen"))
+trunk_moves(8)
+sh("jj rebase -b " .. merge .. " -d main\njj edit " .. merge)
+eq("and when the stack under the merge is", states(), all("seen"))
+
 -- files of every kind ----------------------------------------------------------
 
 repo = T.fixture("odd")
@@ -577,7 +651,12 @@ eq(
   end, odd.files)),
   sorted(vim.tbl_map(function(l)
     return l:match("^%x+")
-  end, vim.split(sh(awk), "\n", { trimempty = true })))
+  end, vim.split(sh(pipeline(FORK)), "\n", { trimempty = true })))
+)
+eq(
+  "and as over -r 'trunk()..@', so ticks keyed by that hold for every kind",
+  sh(pipeline("-r 'trunk()..@'")),
+  sh(pipeline(FORK))
 )
 local odd_states = {}
 for _, f in ipairs(odd.files) do

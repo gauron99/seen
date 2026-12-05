@@ -22,6 +22,12 @@ It looks down from REV only, so sit on the top of the stack (`jj new
 <bookmark>`) or name it (`-r <bookmark>`). A repo with no remote has `trunk()`
 at `root()`; set `revset-aliases."trunk()"` to name your trunk.
 
+Its files are what REV holds over `fork_point(trunk() | REV)`. So a stack
+that merges trunk back in (`jj new <stack> main`, as a pull request branch
+that merges main) lists its own changes, not trunk's. When trunk and the
+stack fork at more than one commit, as when each merged the other, there is
+no one fork point, and seen fails with jj's error.
+
 A review is named by the first bookmark met walking down the stack from REV:
 the topmost one, when several commits carry one. So sitting on `jj new
 item/x`, the review is `item/x`, and stays `item/x` when you edit there: the
@@ -40,16 +46,19 @@ in the old review's file. A bookmark keeps the name through both.
 
 A tick is keyed by the file's own diff over the stack: the sha256 of
 
-    jj diff --git --context 3 --color never -r 'trunk()..REV' FILE
+    jj diff --git --context 3 --color never \
+      --from 'fork_point(trunk() | REV)' --to REV FILE
 
 with its `index` lines dropped (kept for a binary file) and each hunk header
-cut to `@@`. So a tick holds through a reword, a squash, and a rebase onto a
-trunk that changed other files, or lines of the same file more than three away
-from the stack's own (closer ones are in the diff's context). An edit to the
-file's own lines shows it as **changed**. A file the stack leaves in conflict
-shows **conflict**, and cannot be ticked until it is resolved. A renamed file
-is a new path with no tick. A file whose path holds a newline splits jj's diff
-header and cannot be read: it is left out of the list, and named.
+cut to `@@`. On a linear stack that diff is the one of `-r 'trunk()..REV'`.
+So a tick holds through a reword, a squash, and a rebase onto a trunk that
+changed other files, or lines of the same file more than three away from the
+stack's own (closer ones are in the diff's context), and a merge of such a
+trunk into the stack. An edit to the file's own lines shows it as
+**changed**. A file the stack leaves in conflict shows **conflict**, and
+cannot be ticked until it is resolved. A renamed file is a new path with no
+tick. A file whose path holds a newline splits jj's diff header and cannot be
+read: it is left out of the list, and named.
 
 ## The command
 

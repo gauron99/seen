@@ -75,11 +75,15 @@ end
 --- The hash is the tick's key: the sha256 of the file's own section with its
 --- index lines dropped (kept before a "Binary files" line, the only trace of a
 --- binary change) and each "@@ -a,b +c,d @@ text" line cut to "@@". It holds
---- when the stack is reworded, squashed, or rebased onto a trunk that moved
+--- when the stack is reworded, squashed, rebased onto a trunk that moved
 --- other files, or lines of this one more than three away from the stack's
---- own (closer, they are in the hunk's context); an edit to the file's lines
---- changes it. It equals what the director's shell pipeline prints:
----   jj diff --git --context 3 --color never -r 'trunk()..REV' | awk '...'
+--- own (closer, they are in the hunk's context), or merges such a trunk in;
+--- an edit to the file's lines changes it. It equals what the director's
+--- shell pipeline prints:
+---   jj diff --git --context 3 --color never \
+---     --from 'fork_point(trunk() | REV)' --to REV | awk '...'
+--- On a linear stack that diff is the one of -r 'trunk()..REV', so ticks
+--- keyed by that one hold.
 ---@param text string
 ---@return table[] files in jj's order
 function M.parse_diff(text)
@@ -339,12 +343,14 @@ local LOG = 'commit_id ++ "\\t" ++ change_id.short() ++ "\\t" ++ empty ++ "\\t" 
 
 --- Everything about one review, read fresh from jj and the ticks file.
 ---
---- The range is trunk()..rev: what the stack adds over trunk, looking down
---- from rev only. The review is named by the first bookmark met walking down
---- the range from rev, so `jj new <bookmark>` names it by the bookmark, and
---- an edit made sitting there keeps that name. With no bookmark in the range,
---- it is named by the change id of the topmost commit that is not empty:
---- never by an empty @, which `jj new` makes afresh each time.
+--- The stack's commits are trunk()..rev, looking down from rev only; its
+--- files are what rev holds over fork_point(trunk() | rev), so a stack that
+--- merges trunk back in lists its own changes, not trunk's. The review is
+--- named by the first bookmark met walking down the commits from rev, so
+--- `jj new <bookmark>` names it by the bookmark, and an edit made sitting
+--- there keeps that name. With no bookmark on the commits, it is named by
+--- the change id of the topmost commit that is not empty: never by an empty
+--- @, which `jj new` makes afresh each time.
 ---@param dir string a directory in the repo
 ---@param rev string? a revset naming one commit, "@" when nil
 ---@param snapshot boolean? false to read without a snapshot of the working
@@ -390,6 +396,11 @@ function M.review(dir, rev, snapshot)
   end
   local commit, change, _, top_conflict = unpack(vim.split(heads[1], "\t", { plain = true }))
   local range = ("trunk()..%s"):format(commit)
+  -- The files: on a linear stack this diff is the one of trunk()..rev, byte
+  -- for byte; on a stack that merges trunk back in, which jj will not diff
+  -- as trunk()..rev for the gap the merge leaves, it is the stack's own
+  -- changes over the trunk it merged.
+  local span = { "--from", ("fork_point(trunk() | %s)"):format(commit), "--to", commit }
 
   out, err = jj(root, vim.list_extend({ "log", "--no-graph", "-r", range, "-T", LOG }, quiet))
   if not out then
@@ -442,8 +453,7 @@ function M.review(dir, rev, snapshot)
       "--git",
       "--context",
       "3",
-      "-r",
-      range,
+      unpack(span),
     }, quiet)
   )
   if not out then
@@ -456,7 +466,10 @@ function M.review(dir, rev, snapshot)
   local sections = M.parse_diff(out)
   out, err = jj(
     root,
-    vim.list_extend({ "diff", "-r", range, "-T", 'target.path().display() ++ "\\0"' }, quiet)
+    vim.list_extend(
+      vim.list_extend({ "diff", "-T", 'target.path().display() ++ "\\0"' }, span),
+      quiet
+    )
   )
   if not out then
     return nil, err
