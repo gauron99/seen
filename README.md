@@ -116,11 +116,11 @@ Put this repo on Neovim's runtimepath, as with lazy.nvim:
 { dir = "~/repos/gauron/seen" }
 ```
 
-It needs no setup call. `:Seen [rev]` opens the sidebar on the left for the
-repo at Neovim's current directory, or closes it. It lists the files by
-folder, with the numbers `seen mark` takes, under a header with the review's
-name, its commit count and `N/M seen · K changed`. A file shows `✓` when
-seen, `~` when changed, `!` in conflict.
+`:Seen [rev]` opens the sidebar on the left for the repo at Neovim's current
+directory, or closes it. It lists the files by folder, with the numbers `seen
+mark` takes, under a header with the review's name, its commit count and
+`N/M seen · K changed`. A file shows `✓` when seen, `~` when changed, `!` in
+conflict.
 
 | key   | does                         |
 |-------|------------------------------|
@@ -128,13 +128,26 @@ seen, `~` when changed, `!` in conflict.
 | enter | go to the file               |
 | q     | close                        |
 
+A setup call is optional: with none, the sidebar works as above. To tick
+with another key than `x`, call it in your config:
+
+```lua
+require("jjseen").setup({ keys = { tick = "<Space>" } })
+```
+
+The key is written as for a mapping (`"<Space>"`, `"<C-t>"`, `"t"`), and
+cannot be `enter` or `q`, nor start with one. The next sidebar opened takes
+it, and its hint line and its messages name it; one open now keeps its key.
+Each call starts from the defaults, and an option setup does not know is an
+error.
+
 Moving the cursor shows the file in the main window, at its first change. A
 file the stack deletes, a symlink, and a file the working copy holds as other
 text than the stack's top (as with `:Seen <bookmark>` while `@` holds an
 edit) show as their diff: what you read is what you tick. Sitting on the top
-of the stack (`jj new <bookmark>`), you read the files themselves. `x` ticks
-only the file the main window shows: on a row whose file it does not show, `x`
-shows it and ticks nothing.
+of the stack (`jj new <bookmark>`), you read the files themselves. The tick
+key ticks only the file the main window shows: on a row whose file it does
+not show, it shows that file and ticks nothing.
 
 The sidebar redraws when the ticks file changes, so a `seen mark` from a shell
 or an agent shows at once; when jj changes the repo, so a commit, a rebase or
@@ -168,9 +181,9 @@ writes go unlocked.
 
 ## Code
 
-- `lua/jjseen/core.lua` - the stack's files, the tick's key, the ticks file
+- `lua/jjseen/core.lua` - the stack's files, the hash a tick is keyed by, the ticks file
 - `lua/jjseen/cli.lua` - the `seen` command, run by `bin/seen`
-- `lua/jjseen/init.lua` - the sidebar
+- `lua/jjseen/init.lua` - the sidebar, and `setup()`
 - `plugin/jjseen.lua` - `:Seen`
 
 `make check` runs stylua and the tests. The tests build a real jj repo in a

@@ -12,8 +12,16 @@ local BOX = { seen = "✓", changed = "~", conflict = "!", unseen = " " }
 local HL = { seen = "DiagnosticOk", changed = "DiagnosticWarn", conflict = "DiagnosticError" }
 local NAME_HL = { seen = "Comment", changed = "DiagnosticWarn", conflict = "DiagnosticError" }
 
+-- What setup() sets, and the values it starts from.
+local DEFAULTS = { keys = { tick = "x" } }
+-- Keys the sidebar keeps, which no key setup() sets may take or start with.
+local KEPT = { ["<CR>"] = "goes to the file", q = "closes the sidebar" }
+-- The options in use; setup() replaces the table, never changes it.
+local config = DEFAULTS
+
 -- The open sidebar, or nil: { win, buf, main, dir, rev, review, rows, line,
--- watches, timer, snapshot, group, signs, base }. rows maps a buffer line to its file.
+-- watches, timer, snapshot, group, signs, base, tick_key }. rows maps a buffer
+-- line to its file; tick_key names the key that ticks, as a mapping writes it.
 local S
 
 local function notify(msg, level)
@@ -159,7 +167,7 @@ local function render()
     end
   end
   lines[#lines + 1] = ""
-  lines[#lines + 1] = " x tick · enter go to file"
+  lines[#lines + 1] = " " .. S.tick_key .. " tick · enter go to file"
   lines[#lines + 1] = " q close"
   hls[#hls + 1] = { #lines - 1, 0, -1, "Comment" }
   hls[#hls + 1] = { #lines, 0, -1, "Comment" }
@@ -355,7 +363,7 @@ local function follow()
   local f = S.rows[line]
   if f and not showing(f) and not show(f) then
     -- The main window kept its file: the cursor goes back to that file's
-    -- row, so x never ticks a file that is not on screen.
+    -- row, so the tick key never ticks a file that is not on screen.
     local back = line_of(main_path() or "")
     if back then
       S.line = back
@@ -366,10 +374,10 @@ end
 
 --- Take a new read as the sidebar's review. A file whose diff moved may
 --- have changed on disk too, when jj ran in a shell: each buffer that shows
---- it is brought up to date now, so what x ticks is what the person can
---- see. A file's buffer is checked (checktime; 'autoread' reloads it), a
---- diff is filled anew, and the main window, on a diff or on a file jj
---- deleted, shows the file as it is now.
+--- it is brought up to date now, so what the tick key ticks is what the
+--- person can see. A file's buffer is checked (checktime; 'autoread'
+--- reloads it), a diff is filled anew, and the main window, on a diff or on
+--- a file jj deleted, shows the file as it is now.
 local function take(r)
   local old = S.review
   S.review = r
@@ -414,8 +422,8 @@ local function back_to(f)
     vim.api.nvim_win_set_cursor(S.win, { l, 0 })
   elseif f then
     -- f left the list, so the row under the cursor is another file's: the
-    -- main window follows it now, or when the person comes back, so x
-    -- never ticks a file that is not on screen.
+    -- main window follows it now, or when the person comes back, so the
+    -- tick key never ticks a file that is not on screen.
     S.line = nil
     if vim.api.nvim_get_current_win() == S.win then
       follow()
@@ -474,13 +482,16 @@ local function toggle_tick()
   if not f then
     return
   end
-  -- x ticks only the file on screen. On a row whose file the main window
-  -- does not show (a redraw moved the rows under the cursor, or the person
-  -- opened a file of their own), it shows that file and ticks nothing.
+  -- The tick key ticks only the file on screen. On a row whose file the main
+  -- window does not show (a redraw moved the rows under the cursor, or the
+  -- person opened a file of their own), it shows that file and ticks nothing.
   if not showing(f) then
     if show(f) then
       S.line = vim.api.nvim_win_get_cursor(S.win)[1]
-      notify(f.path .. " was not on screen: it is now, and x again ticks it", vim.log.levels.INFO)
+      notify(
+        ("%s was not on screen: it is now, and %s again ticks it"):format(f.path, S.tick_key),
+        vim.log.levels.INFO
+      )
     end
     return
   end
@@ -655,6 +666,56 @@ local function start_line()
   return first
 end
 
+--- An error in what setup() was given, blamed on the line that called it.
+local function bad_option(msg)
+  error("jjseen.setup: " .. msg, 3)
+end
+
+--- Set jjseen's options; each one left out keeps its default.
+---
+---   keys.tick  the key that ticks a file and unticks it (default "x"),
+---              written as for a mapping: "<Space>", "<C-t>", "t"
+---
+--- A call is optional: with none, :Seen uses the defaults. Each call starts
+--- from the defaults, and the next sidebar opened takes what it sets; one
+--- open now keeps its keys. An option it does not know, or a value it cannot
+--- use, is an error, and the options stay as they were.
+function M.setup(opts)
+  if opts == nil then
+    opts = {}
+  end
+  if type(opts) ~= "table" then
+    bad_option("the options must be a table, got " .. type(opts))
+  end
+  for name in pairs(opts) do
+    if DEFAULTS[name] == nil then
+      bad_option("there is no option " .. tostring(name))
+    end
+  end
+  local keys = opts.keys
+  if keys == nil then
+    keys = {}
+  end
+  if type(keys) ~= "table" then
+    bad_option("keys must be a table, got " .. type(keys))
+  end
+  for name, lhs in pairs(keys) do
+    if DEFAULTS.keys[name] == nil then
+      bad_option("there is no key keys." .. tostring(name))
+    end
+    if type(lhs) ~= "string" or lhs == "" then
+      bad_option(('keys.%s must be a key, as "<Space>", got %s'):format(name, vim.inspect(lhs)))
+    end
+    -- a kept key is mapped nowait, so it fires before any key it starts
+    for kept, does in pairs(KEPT) do
+      if vim.startswith(vim.keycode(lhs), vim.keycode(kept)) then
+        bad_option(("keys.%s cannot start with %s: %s %s"):format(name, kept, kept, does))
+      end
+    end
+  end
+  config = vim.tbl_deep_extend("force", DEFAULTS, opts)
+end
+
 --- Open the sidebar for the stack trunk()..rev of the repo at the current
 --- directory, rev defaulting to @.
 function M.open(rev)
@@ -675,6 +736,8 @@ function M.open(rev)
   local win, buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
   S = { win = win, buf = buf, main = main, dir = dir, rev = rev, review = review, rows = {} }
   S.timer = vim.uv.new_timer()
+  -- named here, as the map below reads it: a <Leader> in it is the leader now
+  S.tick_key = vim.fn.keytrans(vim.keycode(config.keys.tick))
 
   local bo = vim.bo[buf]
   bo.buftype, bo.bufhidden, bo.swapfile, bo.buflisted = "nofile", "wipe", false, false
@@ -684,7 +747,7 @@ function M.open(rev)
   local map = function(lhs, fn)
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true })
   end
-  map("x", toggle_tick)
+  map(config.keys.tick, toggle_tick)
   map("<CR>", go_to_file)
   map("q", M.close)
 
@@ -730,7 +793,7 @@ function M.open(rev)
   -- What nvim holds may be older than this read: a shell edit it has not
   -- checked, a diff shown before the sidebar last closed. Taken against no
   -- earlier read, every listed file counts as moved, so each buffer that
-  -- shows one is brought up to date before x can tick it.
+  -- shows one is brought up to date before the tick key can tick it.
   S.review = { by_path = {}, unlike = {} }
   take(review)
   render()

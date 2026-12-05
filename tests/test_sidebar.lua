@@ -7,14 +7,18 @@ local check, eq = T.check, T.eq
 local repo = T.fixture()
 local real = vim.uv.fs_realpath(repo)
 
-local nvim = vim.fn.jobstart({
-  "nvim",
-  "--clean",
-  "--embed",
-  "--headless",
-  "--cmd",
-  "set rtp^=" .. T.root,
-}, { rpc = true, cwd = repo })
+--- Start the nvim the test drives, in the repo.
+local function start()
+  return vim.fn.jobstart({
+    "nvim",
+    "--clean",
+    "--embed",
+    "--headless",
+    "--cmd",
+    "set rtp^=" .. T.root,
+  }, { rpc = true, cwd = repo })
+end
+local nvim = start()
 
 local function lua(code, ...)
   return vim.rpcrequest(nvim, "nvim_exec_lua", code, { ... })
@@ -201,8 +205,8 @@ local function state(path)
   end
 end
 
--- x ticks; space ticks nothing. The : command comes after space in the
--- input, so once it has run, space has done all it does.
+-- No setup call so far: x ticks; space ticks nothing. The : command comes
+-- after space in the input, so once it has run, space has done all it does.
 keys("2j<Space>:lua _G.after_space = true<CR>")
 check(
   "space on a file",
@@ -1235,6 +1239,201 @@ check(
   "Seen from a quickfix window shows files elsewhere, the list kept",
   vim.tbl_contains(window_kinds(), "quickfix:"),
   vim.inspect(window_kinds())
+)
+
+vim.fn.jobstop(nvim)
+
+-- setup ---------------------------------------------------------------------------
+
+-- Everything above ran with no setup call. Here a fresh nvim, on a fresh
+-- repo with no ticks, sets the tick key through setup().
+repo = T.fixture("keys")
+real = vim.uv.fs_realpath(repo)
+nvim = start()
+lua([[
+  vim.o.columns, vim.o.lines = 160, 40
+  _G.notes = {}
+  vim.notify = function(m) table.insert(_G.notes, m) end
+]])
+
+--- Call setup with the Lua source of its argument, from line 1 of a chunk
+--- named config.lua, as a person's config calls it; the error it raises, or
+--- "" when it takes the argument.
+local function setup(arg)
+  return lua(
+    [[local ok, err = pcall(load(...))
+    return not ok and err or ""]],
+    ('require("jjseen").setup(%s)'):format(arg),
+    "@config.lua"
+  )
+end
+
+local function is_open()
+  return type(side()) == "table"
+end
+
+local function is_closed()
+  return not is_open()
+end
+
+local HINT_X = " x tick · enter go to file"
+local HINT_SPACE = " <Space> tick · enter go to file"
+
+keys(":Seen<CR>")
+check("Seen opens with no setup call", wait(is_open))
+eq("and its hint line names x", side().lines[12], HINT_X)
+eq("setup takes keys.tick", setup([[{ keys = { tick = "<Space>" } }]]), "")
+T.seen("mark", "README.md")
+check(
+  "the sidebar open before setup keeps its key: redrawn, it names x",
+  wait(function()
+    local l = side().lines
+    return l[4] == "  1 ✓ README.md" and l[12] == HINT_X
+  end),
+  vim.inspect(side())
+)
+keys("7G")
+check("on a.lua, shown", wait(shows("lua/a.lua")))
+keys("x")
+check(
+  "x ticks a.lua",
+  wait(function()
+    return side().lines[7] == "  3 ✓ a.lua"
+  end),
+  vim.inspect(side())
+)
+keys("x")
+check(
+  "and unticks it",
+  wait(function()
+    return side().lines[7] == "  3   a.lua"
+  end),
+  vim.inspect(side())
+)
+
+keys(":Seen<CR>")
+wait(is_closed)
+keys(":Seen<CR>")
+check("the next sidebar opened", wait(is_open))
+eq("names <Space> in its hint line", side().lines[12], HINT_SPACE)
+check("starts on a.lua, shown", wait(shows("lua/a.lua")), vim.inspect(main()))
+eq("its cursor there", side().cursor, 7)
+-- The : command comes after x in the input, so once it has run, x has done
+-- all it does.
+keys("x:lua _G.after_x = true<CR>")
+check(
+  "x on a file",
+  wait(function()
+    return lua("return _G.after_x")
+  end)
+)
+eq(
+  "ticks nothing: the row and the ticks file stay as they were",
+  { side().lines[7], state("lua/a.lua") },
+  { "  3   a.lua", "unseen" }
+)
+keys("<Space>")
+check(
+  "space ticks the file under the cursor",
+  wait(function()
+    return side().lines[7] == "  3 ✓ a.lua"
+  end),
+  vim.inspect(side())
+)
+eq("in the ticks file the command reads", state("lua/a.lua"), "seen")
+keys("<Space>")
+check(
+  "space again unticks it",
+  wait(function()
+    return side().lines[7] == "  3   a.lua"
+  end),
+  vim.inspect(side())
+)
+eq("there too", state("lua/a.lua"), "unseen")
+
+-- The person opens a file of their own: space on a.lua's row shows a.lua,
+-- ticks nothing, and the message names space as the key to tick it.
+keys("<C-w>l:edit docs/guide.md<CR><C-w>h")
+check(
+  "back in the sidebar, the main window on a file of the person's",
+  wait(function()
+    return side().current and shows("docs/guide.md")()
+  end),
+  vim.inspect({ side(), main() })
+)
+keys("<Space>")
+check("space there shows a.lua", wait(shows("lua/a.lua")), vim.inspect(main()))
+check(
+  "and says <Space> again ticks it",
+  wait(function()
+    return vim.tbl_contains(
+      lua("return _G.notes"),
+      "seen: lua/a.lua was not on screen: it is now, and <Space> again ticks it"
+    )
+  end),
+  vim.inspect(lua("return _G.notes"))
+)
+eq("and ticks nothing", state("lua/a.lua"), "unseen")
+
+-- What setup refuses, and the options stay as they were.
+local refused = {
+  { [[{ keys = { tick = "q" } }]], "keys.tick cannot start with q: q closes the sidebar" },
+  { [[{ keys = { tick = "qt" } }]], "keys.tick cannot start with q: q closes the sidebar" },
+  {
+    [[{ keys = { tick = "<Enter>" } }]],
+    "keys.tick cannot start with <CR>: <CR> goes to the file",
+  },
+  { [[{ keys = { tick = "" } }]], 'keys.tick must be a key, as "<Space>", got ""' },
+  { [[{ keys = { tick = 1 } }]], 'keys.tick must be a key, as "<Space>", got 1' },
+  { [[{ keys = { tik = "t" } }]], "there is no key keys.tik" },
+  { [[{ keys = "t" }]], "keys must be a table, got string" },
+  { [[{ keys = false }]], "keys must be a table, got boolean" },
+  { [[{ key = { tick = "t" } }]], "there is no option key" },
+  { [["t"]], "the options must be a table, got string" },
+  { [[false]], "the options must be a table, got boolean" },
+}
+for _, r in ipairs(refused) do
+  local err = setup(r[1])
+  -- the error names the line that called setup, not one in jjseen
+  eq("setup refuses " .. r[1], err, "config.lua:1: jjseen.setup: " .. r[2])
+end
+keys(":Seen<CR>")
+wait(is_closed)
+keys(":Seen<CR>")
+wait(is_open)
+eq("the next sidebar opened still ticks with space", side().lines[12], HINT_SPACE)
+
+-- The key as the person writes it, and as a mapping writes it.
+eq("setup takes <c-t>", setup([[{ keys = { tick = "<c-t>" } }]]), "")
+keys(":Seen<CR>")
+wait(is_closed)
+keys(":Seen<CR>")
+wait(is_open)
+eq(
+  "the hint line names it as a mapping writes it",
+  side().lines[12],
+  " <C-T> tick · enter go to file"
+)
+eq("setup takes a space as typed", setup([[{ keys = { tick = " " } }]]), "")
+keys(":Seen<CR>")
+wait(is_closed)
+keys(":Seen<CR>")
+wait(is_open)
+eq("the hint line names it <Space>", side().lines[12], HINT_SPACE)
+
+eq("setup with no options", setup("nil"), "")
+keys(":Seen<CR>")
+wait(is_closed)
+keys(":Seen<CR>")
+wait(is_open)
+eq("gives the next sidebar opened x again", side().lines[12], HINT_X)
+keys("x")
+check(
+  "and x ticks",
+  wait(function()
+    return side().lines[7] == "  3 ✓ a.lua"
+  end),
+  vim.inspect(side())
 )
 
 vim.fn.jobstop(nvim)
