@@ -132,15 +132,9 @@ Moving the cursor shows the file in the main window, at its first change. A
 file the stack deletes, a symlink, and a file the working copy holds as other
 text than the stack's top (as with `:Seen <bookmark>` while `@` holds an
 edit) show as their diff: what you read is what you tick. Sitting on the top
-of the stack (`jj new <bookmark>`), you read the files themselves, with
-jj-nvim-signs' signs. `x` ticks only the file the main window shows: on a
-row whose file it does not show, `x` shows it and ticks nothing.
-
-When [jj-nvim-signs](https://github.com/gauron99/jj-nvim-signs) is loaded,
-the sidebar sets its base to `fork_point(trunk() | REV)` while it is open, so
-its signs cover the whole stack. On close it gives back the base it had
-before (from `require("jjsigns").info()`), or its configured base when that
-version has no `info()`.
+of the stack (`jj new <bookmark>`), you read the files themselves. `x` ticks
+only the file the main window shows: on a row whose file it does not show, `x`
+shows it and ticks nothing.
 
 The sidebar redraws when the ticks file changes, so a `seen mark` from a shell
 or an agent shows at once; when jj changes the repo, so a commit, a rebase or

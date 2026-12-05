@@ -18,3 +18,6 @@ test-cli:
 # The :Seen sidebar in a real nvim, driven by keys over RPC.
 test-sidebar:
 	nvim --clean -l tests/test_sidebar.lua
+
+mainpush:
+	jj bookmark set main --to @ && jj git push --bookmark main
